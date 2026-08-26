@@ -42,6 +42,10 @@ def create_app():
     def index():
         return render_template("index.html")
 
+    @app.route("/history")
+    def history():
+        return render_template("historical_scores.html")
+
     # REST API
 
     @app.route("/api/scores", methods=["GET"])

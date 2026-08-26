@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <link
+        href="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/css/bootstrap.min.css"
+        rel="stylesheet"
+    >
+    <link href="/static/style.css" rel="stylesheet">
+    <title>Historical Scores | Ladminton</title>
+</head>
+<body class="bg-light">
+
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h1 class="fw-bold mb-1">Historical Scores</h1>
+            <p class="text-muted mb-0">Review every recorded match</p>
+        </div>
+        <a href="/" class="btn btn-outline-primary">Add Score</a>
+    </div>
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-body">
+            <div class="row g-3 align-items-end">
+                <div class="col-sm-6 col-md-4">
+                    <label for="score-date" class="form-label">Filter by date</label>
+                    <input type="date" id="score-date" class="form-control">
+                </div>
+                <div class="col-sm-6 col-md-auto">
+                    <button type="button" id="date-button" class="btn btn-primary">Show Date</button>
+                    <button type="button" id="all-button" class="btn btn-outline-secondary">Show All</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm">
+        <div class="card-body">
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h2 id="scores-heading" class="h3 card-title mb-0">All Scores</h2>
+                <span id="score-count" class="text-muted"></span>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-striped table-hover align-middle score-table">
+                    <thead class="table-dark">
+                        <tr>
+                            <th>Date</th>
+                            <th>Curtain</th>
+                            <th class="text-center">Score</th>
+                            <th>Door</th>
+                            <th>Notes</th>
+                        </tr>
+                    </thead>
+                    <tbody id="scores"></tbody>
+                </table>
+            </div>
+            <p id="empty-message" class="text-muted text-center mb-0 d-none">No scores found.</p>
+        </div>
+    </div>
+</div>
+
+<script>
+const dateInput = document.getElementById('score-date');
+const heading = document.getElementById('scores-heading');
+const count = document.getElementById('score-count');
+const table = document.getElementById('scores');
+const emptyMessage = document.getElementById('empty-message');
+
+function formatDate(timestamp) {
+    return new Date(timestamp * 1000).toLocaleDateString();
+}
+
+async function loadScores(url, title) {
+    const response = await fetch(url);
+    const scores = await response.json();
+
+    heading.textContent = title;
+    count.textContent = `${scores.length} match${scores.length === 1 ? '' : 'es'}`;
+    table.innerHTML = '';
+    emptyMessage.classList.toggle('d-none', scores.length !== 0);
+
+    scores.forEach(score => {
+        const curtainWon = score.curtain_score > score.door_score;
+        const row = document.createElement('tr');
+        row.innerHTML = `
+            <td>${formatDate(score.timestamp)}</td>
+            <td class="${curtainWon ? 'fw-bold text-success' : ''}">${score.curtain_players}</td>
+            <td class="score-cell">${score.curtain_score} - ${score.door_score}</td>
+            <td class="${!curtainWon ? 'fw-bold text-success' : ''}">${score.door_players}</td>
+            <td>${score.notes || ''}</td>
+        `;
+        table.appendChild(row);
+    });
+}
+
+document.getElementById('date-button').addEventListener('click', () => {
+    if (!dateInput.value) {
+        dateInput.focus();
+        return;
+    }
+    loadScores(`/api/scores?date=${dateInput.value}`, dateInput.value);
+});
+
+document.getElementById('all-button').addEventListener('click', () => {
+    dateInput.value = '';
+    loadScores('/api/scores?all=true', 'All Scores');
+});
+
+loadScores('/api/scores?all=true', 'All Scores');
+</script>
+
+</body>
+</html>
