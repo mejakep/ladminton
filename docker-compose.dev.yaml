@@ -1,0 +1,16 @@
+services:
+  flaskapp:
+    build: .
+    ports:
+      - "5000:8000"
+    volumes:
+      - .:/app
+      - sqlite-data:/data
+    environment:
+      - DB_PATH=/data/app.db
+      - FLASK_DEBUG=1
+    command: flask --app app run --host=0.0.0.0 --port=8000 --debug
+    restart: unless-stopped
+
+volumes:
+  sqlite-data:
