@@ -46,6 +46,10 @@ def create_app():
     def history():
         return render_template("historical_scores.html")
 
+    @app.route("/history/edit")
+    def edit_history():
+        return render_template("edit_historical_scores.html")
+
     # REST API
 
     @app.route("/api/scores", methods=["GET"])
@@ -125,6 +129,7 @@ def create_app():
         door_players = data.get("door_players")
         curtain_score = data.get("curtain_score")
         door_score = data.get("door_score")
+        timestamp = data.get("timestamp", int(time.time()))
         notes = data.get("notes")
 
         if notes is not None:
@@ -136,15 +141,62 @@ def create_app():
         if not all([curtain_players, door_players, curtain_score is not None, door_score is not None]):
             return jsonify({"error": "Missing at least one required input"}), 400
 
+        try:
+            timestamp = int(timestamp)
+        except (TypeError, ValueError):
+            return jsonify({"error": "Timestamp must be an integer"}), 400
+
+        if timestamp < 0:
+            return jsonify({"error": "Timestamp must be non-negative"}), 400
+
         conn = get_db()
 
         conn.execute(
             "INSERT INTO scores (timestamp, curtain_players, door_players, curtain_score, door_score, notes) VALUES (?, ?, ?, ?, ?, ?)",
-            (int(time.time()), curtain_players, door_players, curtain_score, door_score, notes)
+            (timestamp, curtain_players, door_players, curtain_score, door_score, notes)
         )
 
         conn.commit()
         conn.close()
+
+        return jsonify({"success": True})
+
+    @app.route("/api/scores/<int:score_id>", methods=["PUT"])
+    def update_score(score_id):
+        data = request.json or {}
+
+        curtain_players = str(data.get("curtain_players", "")).strip()
+        door_players = str(data.get("door_players", "")).strip()
+        notes = data.get("notes")
+        notes = notes.strip() if isinstance(notes, str) else None
+        if notes == "":
+            notes = None
+
+        try:
+            curtain_score = int(data["curtain_score"])
+            door_score = int(data["door_score"])
+            timestamp = int(data["timestamp"])
+        except (KeyError, TypeError, ValueError):
+            return jsonify({"error": "Scores and timestamp must be integers"}), 400
+
+        if not curtain_players or not door_players or curtain_score < 0 or door_score < 0 or timestamp < 0:
+            return jsonify({"error": "Missing or invalid score input"}), 400
+
+        conn = get_db()
+        cursor = conn.execute(
+            """
+            UPDATE scores
+            SET timestamp = ?, curtain_players = ?, door_players = ?,
+                curtain_score = ?, door_score = ?, notes = ?
+            WHERE id = ?
+            """,
+            (timestamp, curtain_players, door_players, curtain_score, door_score, notes, score_id)
+        )
+        conn.commit()
+        conn.close()
+
+        if cursor.rowcount == 0:
+            return jsonify({"error": "Score not found"}), 404
 
         return jsonify({"success": True})
 

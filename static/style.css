@@ -2,6 +2,10 @@
     table-layout: fixed;
 }
 
+.edit-score-table {
+    min-width: 960px;
+}
+
 .score-table td,
 .score-table th {
     vertical-align: middle;

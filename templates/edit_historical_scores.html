@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <link
+        href="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/css/bootstrap.min.css"
+        rel="stylesheet"
+    >
+    <link href="/static/style.css" rel="stylesheet">
+    <title>Edit Historical Scores | Ladminton</title>
+</head>
+<body class="bg-light">
+
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h1 class="fw-bold mb-1">Edit Historical Scores</h1>
+            <p class="text-muted mb-0">Update recorded matches or add a missing result</p>
+        </div>
+        <div class="d-flex gap-2">
+            <a href="/history" class="btn btn-outline-secondary">View History</a>
+            <a href="/" class="btn btn-outline-primary">Add Score</a>
+        </div>
+    </div>
+
+    <div class="card shadow-sm mb-4">
+        <div class="card-body">
+            <div class="row g-3 align-items-end">
+                <div class="col-sm-6 col-md-4">
+                    <label for="score-date" class="form-label">Filter by date</label>
+                    <input type="date" id="score-date" class="form-control">
+                </div>
+                <div class="col-sm-6 col-md-auto">
+                    <button type="button" id="date-button" class="btn btn-primary">Show Date</button>
+                    <button type="button" id="all-button" class="btn btn-outline-secondary">Show All</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card shadow-sm">
+        <div class="card-body">
+            <div class="d-flex justify-content-between align-items-center mb-3 gap-3">
+                <div>
+                    <h2 id="scores-heading" class="h3 card-title mb-0">All Scores</h2>
+                    <span id="score-count" class="text-muted"></span>
+                </div>
+                <button type="button" id="add-row-button" class="btn btn-primary text-nowrap">Add Score</button>
+            </div>
+
+            <div id="status" class="alert d-none" role="status"></div>
+
+            <div class="table-responsive">
+                <table class="table table-striped table-hover align-middle edit-score-table">
+                    <thead class="table-dark">
+                        <tr>
+                            <th>Date and time</th>
+                            <th>Curtain players</th>
+                            <th class="text-center">Curtain score</th>
+                            <th>Door players</th>
+                            <th class="text-center">Door score</th>
+                            <th>Notes</th>
+                            <th class="text-end">Save</th>
+                        </tr>
+                    </thead>
+                    <tbody id="scores"></tbody>
+                </table>
+            </div>
+            <p id="empty-message" class="text-muted text-center mb-0 d-none">No scores found. Add a score to begin.</p>
+        </div>
+    </div>
+</div>
+
+<script>
+const dateInput = document.getElementById('score-date');
+const heading = document.getElementById('scores-heading');
+const count = document.getElementById('score-count');
+const table = document.getElementById('scores');
+const emptyMessage = document.getElementById('empty-message');
+const status = document.getElementById('status');
+
+function formatDateTime(timestamp) {
+    const date = new Date(timestamp * 1000);
+    const pad = value => String(value).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function inputCell(type, value, className, attributes = {}) {
+    const cell = document.createElement('td');
+    const input = document.createElement('input');
+    input.type = type;
+    input.value = value ?? '';
+    input.className = `form-control ${className}`;
+    Object.entries(attributes).forEach(([name, attributeValue]) => input.setAttribute(name, attributeValue));
+    cell.appendChild(input);
+    return { cell, input };
+}
+
+function addScoreRow(score = {}) {
+    const row = document.createElement('tr');
+    row.dataset.id = score.id || '';
+
+    const timestamp = score.timestamp ? formatDateTime(score.timestamp) : formatDateTime(Date.now() / 1000);
+    const date = inputCell('datetime-local', timestamp, 'score-timestamp', { required: 'required' });
+    const curtainPlayers = inputCell('text', score.curtain_players, 'curtain-players', { required: 'required', placeholder: 'JP/JH' });
+    const curtainScore = inputCell('number', score.curtain_score, 'curtain-score', { required: 'required', min: '0' });
+    const doorPlayers = inputCell('text', score.door_players, 'door-players', { required: 'required', placeholder: 'DJ/JS' });
+    const doorScore = inputCell('number', score.door_score, 'door-score', { required: 'required', min: '0' });
+    const notes = inputCell('text', score.notes, 'score-notes', { placeholder: 'Optional' });
+
+    row.append(date.cell, curtainPlayers.cell, curtainScore.cell, doorPlayers.cell, doorScore.cell, notes.cell);
+
+    const actionCell = document.createElement('td');
+    actionCell.className = 'text-end';
+    const saveButton = document.createElement('button');
+    saveButton.type = 'button';
+    saveButton.className = 'btn btn-success btn-sm';
+    saveButton.textContent = 'Save';
+    saveButton.addEventListener('click', () => saveRow(row, saveButton));
+    actionCell.appendChild(saveButton);
+    row.appendChild(actionCell);
+
+    table.appendChild(row);
+    emptyMessage.classList.add('d-none');
+    date.input.focus();
+}
+
+function showStatus(message, isError = false) {
+    status.textContent = message;
+    status.className = `alert ${isError ? 'alert-danger' : 'alert-success'}`;
+}
+
+async function saveRow(row, button) {
+    const timestamp = Date.parse(row.querySelector('.score-timestamp').value);
+    const payload = {
+        timestamp: Math.floor(timestamp / 1000),
+        curtain_players: row.querySelector('.curtain-players').value.trim(),
+        curtain_score: Number(row.querySelector('.curtain-score').value),
+        door_players: row.querySelector('.door-players').value.trim(),
+        door_score: Number(row.querySelector('.door-score').value),
+        notes: row.querySelector('.score-notes').value.trim()
+    };
+
+    if (!Number.isFinite(timestamp) || !payload.curtain_players || !payload.door_players ||
+        !Number.isInteger(payload.curtain_score) || !Number.isInteger(payload.door_score) ||
+        payload.curtain_score < 0 || payload.door_score < 0) {
+        showStatus('Complete the date, players, and non-negative scores before saving.', true);
+        return;
+    }
+
+    button.disabled = true;
+    const method = row.dataset.id ? 'PUT' : 'POST';
+    const url = row.dataset.id ? `/api/scores/${row.dataset.id}` : '/api/scores';
+    try {
+        const response = await fetch(url, {
+            method,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'Unable to save score.');
+        showStatus('Score saved.');
+        await loadScores(currentUrl, currentTitle);
+    } catch (error) {
+        showStatus(error.message, true);
+        button.disabled = false;
+    }
+}
+
+let currentUrl = '/api/scores?all=true';
+let currentTitle = 'All Scores';
+
+async function loadScores(url, title) {
+    currentUrl = url;
+    currentTitle = title;
+    const response = await fetch(url);
+    const scores = await response.json();
+    heading.textContent = title;
+    count.textContent = `${scores.length} match${scores.length === 1 ? '' : 'es'}`;
+    table.innerHTML = '';
+    scores.forEach(addScoreRow);
+    emptyMessage.classList.toggle('d-none', scores.length !== 0);
+}
+
+document.getElementById('add-row-button').addEventListener('click', () => addScoreRow());
+document.getElementById('date-button').addEventListener('click', () => {
+    if (!dateInput.value) {
+        dateInput.focus();
+        return;
+    }
+    loadScores(`/api/scores?date=${dateInput.value}`, dateInput.value);
+});
+document.getElementById('all-button').addEventListener('click', () => {
+    dateInput.value = '';
+    loadScores('/api/scores?all=true', 'All Scores');
+});
+
+loadScores(currentUrl, currentTitle);
+</script>
+
+</body>
+</html>
