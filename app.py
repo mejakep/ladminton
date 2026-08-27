@@ -200,6 +200,18 @@ def create_app():
 
         return jsonify({"success": True})
 
+    @app.route("/api/scores/<int:score_id>", methods=["DELETE"])
+    def delete_score(score_id):
+        conn = get_db()
+        cursor = conn.execute("DELETE FROM scores WHERE id = ?", (score_id,))
+        conn.commit()
+        conn.close()
+
+        if cursor.rowcount == 0:
+            return jsonify({"error": "Score not found"}), 404
+
+        return jsonify({"success": True})
+
     return app
 
 app = create_app()
