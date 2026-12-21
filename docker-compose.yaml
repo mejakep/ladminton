@@ -8,5 +8,7 @@ services:
     restart: unless-stopped
     environment:
       - DB_PATH=/data/app.db
+      - APP_PASSWORD=${APP_PASSWORD:-}
+      - COOKIE_SECURE=${COOKIE_SECURE:-false}
 volumes:
   ladminton-data:

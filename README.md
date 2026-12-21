@@ -20,10 +20,24 @@ docker compose -f docker-compose.dev.yaml up --build
 
 ## Configuration
 
-| Variable       | Default          | Purpose                                             |
-| -------------- | ---------------- | --------------------------------------------------- |
-| `DB_PATH`      | `/data/app.db`   | SQLite database file                                |
-| `APP_TIMEZONE` | `Europe/London`  | Defines "today" and the day boundaries for `?date=` |
+| Variable        | Default         | Purpose                                                                 |
+| --------------- | --------------- | ----------------------------------------------------------------------- |
+| `APP_PASSWORD`  | unset           | Password for the whole site. If unset, there is no login                |
+| `COOKIE_SECURE` | `false`         | Set to `true` once served over HTTPS so the login cookie is HTTPS-only   |
+| `DB_PATH`       | `/data/app.db`  | SQLite database file                                                    |
+| `APP_TIMEZONE`  | `Europe/London` | Defines "today" and the day boundaries for `?date=`                     |
+| `SECRET_KEY`    | generated       | Cookie-signing key. By default one is created once and kept next to the database |
+
+Secrets stay out of the repo:
+
+- **Local `docker compose`:** copy `.env.example` to `.env` (git-ignored) and set `APP_PASSWORD`.
+- **Portainer:** set `APP_PASSWORD` in the stack's *Environment variables*.
+
+## Login
+
+With `APP_PASSWORD` set, every page and API call needs the password. After logging in, the browser keeps a signed cookie for 400 days (the most browsers allow), so the password is rarely needed again. Changing `APP_PASSWORD` logs everyone out. Deleting `secret_key` from the data volume does the same.
+
+Wrong passwords are slowed down by a second each. Still, if the site is reachable from the internet, use a long password and serve it over HTTPS.
 
 ## Pages
 
