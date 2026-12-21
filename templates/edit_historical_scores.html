@@ -7,6 +7,8 @@
     <link
         href="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/css/bootstrap.min.css"
         rel="stylesheet"
+        integrity="sha384-rbsA2VBKQhggwzxH7pPCaAqO46MgnOM80zW1RWuH61DGLwZJEdK2Kadq2F9CUG65"
+        crossorigin="anonymous"
     >
     <link href="/static/style.css" rel="stylesheet">
     <title>Edit Historical Scores | Ladminton</title>
@@ -98,7 +100,22 @@ function inputCell(type, value, className, attributes = {}) {
     return { cell, input };
 }
 
-function addScoreRow(score = {}) {
+function updateCount() {
+    const rows = table.children.length;
+    count.textContent = `${rows} match${rows === 1 ? '' : 'es'}`;
+    emptyMessage.classList.toggle('d-none', rows !== 0);
+}
+
+function setDirty(row, dirty) {
+    row.classList.toggle('table-warning', dirty);
+    row.dataset.dirty = dirty ? 'true' : '';
+}
+
+function hasUnsavedChanges() {
+    return table.querySelector('tr[data-dirty="true"]') !== null;
+}
+
+function buildScoreRow(score = {}) {
     const row = document.createElement('tr');
     row.dataset.id = score.id || '';
 
@@ -111,6 +128,7 @@ function addScoreRow(score = {}) {
     const notes = inputCell('text', score.notes, 'score-notes', { placeholder: 'Optional' });
 
     row.append(date.cell, curtainPlayers.cell, curtainScore.cell, doorPlayers.cell, doorScore.cell, notes.cell);
+    row.addEventListener('input', () => setDirty(row, true));
 
     const actionCell = document.createElement('td');
     actionCell.className = 'text-end text-nowrap';
@@ -127,9 +145,15 @@ function addScoreRow(score = {}) {
     actionCell.append(saveButton, deleteButton);
     row.appendChild(actionCell);
 
-    table.appendChild(row);
-    emptyMessage.classList.add('d-none');
-    date.input.focus();
+    return { row, firstInput: date.input };
+}
+
+function addNewRow() {
+    const { row, firstInput } = buildScoreRow();
+    setDirty(row, true);
+    table.prepend(row);
+    updateCount();
+    firstInput.focus();
 }
 
 function showStatus(message, isError = false) {
@@ -137,21 +161,41 @@ function showStatus(message, isError = false) {
     status.className = `alert ${isError ? 'alert-danger' : 'alert-success'}`;
 }
 
-async function saveRow(row, button) {
-    const timestamp = Date.parse(row.querySelector('.score-timestamp').value);
-    const payload = {
-        timestamp: Math.floor(timestamp / 1000),
-        curtain_players: row.querySelector('.curtain-players').value.trim(),
-        curtain_score: Number(row.querySelector('.curtain-score').value),
-        door_players: row.querySelector('.door-players').value.trim(),
-        door_score: Number(row.querySelector('.door-score').value),
-        notes: row.querySelector('.score-notes').value.trim()
-    };
-
+function rowError(payload, timestamp) {
     if (!Number.isFinite(timestamp) || !payload.curtain_players || !payload.door_players ||
         !Number.isInteger(payload.curtain_score) || !Number.isInteger(payload.door_score) ||
         payload.curtain_score < 0 || payload.door_score < 0) {
-        showStatus('Complete the date, players, and non-negative scores before saving.', true);
+        return 'Complete the date, players, and non-negative scores before saving.';
+    }
+    if (payload.curtain_score === payload.door_score) {
+        return 'Scores cannot be tied.';
+    }
+    const curtain = payload.curtain_players.split('/').map(p => p.trim());
+    const door = payload.door_players.split('/').map(p => p.trim());
+    if (curtain.some(p => door.includes(p))) {
+        return 'A player cannot be on both sides.';
+    }
+    return null;
+}
+
+async function saveRow(row, button) {
+    const timestamp = Date.parse(row.querySelector('.score-timestamp').value);
+    const scoreValue = selector => {
+        const value = row.querySelector(selector).value;
+        return value === '' ? NaN : Number(value);
+    };
+    const payload = {
+        timestamp: Math.floor(timestamp / 1000),
+        curtain_players: row.querySelector('.curtain-players').value.trim(),
+        curtain_score: scoreValue('.curtain-score'),
+        door_players: row.querySelector('.door-players').value.trim(),
+        door_score: scoreValue('.door-score'),
+        notes: row.querySelector('.score-notes').value.trim()
+    };
+
+    const error = rowError(payload, timestamp);
+    if (error) {
+        showStatus(error, true);
         return;
     }
 
@@ -164,12 +208,15 @@ async function saveRow(row, button) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
         });
-        const result = await response.json();
+        const result = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(result.error || 'Unable to save score.');
+        // Update the row in place so unsaved edits in other rows are kept.
+        row.dataset.id = result.id;
+        setDirty(row, false);
         showStatus('Score saved.');
-        await loadScores(currentUrl, currentTitle);
-    } catch (error) {
-        showStatus(error.message, true);
+    } catch (err) {
+        showStatus(err.message, true);
+    } finally {
         button.disabled = false;
     }
 }
@@ -177,7 +224,7 @@ async function saveRow(row, button) {
 async function deleteRow(row, button) {
     if (!row.dataset.id) {
         row.remove();
-        emptyMessage.classList.toggle('d-none', table.children.length !== 0);
+        updateCount();
         return;
     }
 
@@ -188,32 +235,37 @@ async function deleteRow(row, button) {
     button.disabled = true;
     try {
         const response = await fetch(`/api/scores/${row.dataset.id}`, { method: 'DELETE' });
-        const result = await response.json();
+        const result = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(result.error || 'Unable to delete score.');
+        row.remove();
+        updateCount();
         showStatus('Score deleted.');
-        await loadScores(currentUrl, currentTitle);
-    } catch (error) {
-        showStatus(error.message, true);
+    } catch (err) {
+        showStatus(err.message, true);
         button.disabled = false;
     }
 }
 
-let currentUrl = '/api/scores?all=true';
-let currentTitle = 'All Scores';
-
 async function loadScores(url, title) {
-    currentUrl = url;
-    currentTitle = title;
+    if (hasUnsavedChanges() && !window.confirm('You have unsaved changes. Discard them?')) {
+        return;
+    }
     const response = await fetch(url);
     const scores = await response.json();
     heading.textContent = title;
-    count.textContent = `${scores.length} match${scores.length === 1 ? '' : 'es'}`;
     table.innerHTML = '';
-    scores.forEach(addScoreRow);
-    emptyMessage.classList.toggle('d-none', scores.length !== 0);
+    scores.forEach(score => table.appendChild(buildScoreRow(score).row));
+    updateCount();
 }
 
-document.getElementById('add-row-button').addEventListener('click', () => addScoreRow());
+window.addEventListener('beforeunload', event => {
+    if (hasUnsavedChanges()) {
+        event.preventDefault();
+        event.returnValue = '';
+    }
+});
+
+document.getElementById('add-row-button').addEventListener('click', addNewRow);
 document.getElementById('date-button').addEventListener('click', () => {
     if (!dateInput.value) {
         dateInput.focus();
@@ -226,7 +278,7 @@ document.getElementById('all-button').addEventListener('click', () => {
     loadScores('/api/scores?all=true', 'All Scores');
 });
 
-loadScores(currentUrl, currentTitle);
+loadScores('/api/scores?all=true', 'All Scores');
 </script>
 
 </body>
