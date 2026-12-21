@@ -7,6 +7,8 @@
     <link
         href="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/css/bootstrap.min.css"
         rel="stylesheet"
+        integrity="sha384-rbsA2VBKQhggwzxH7pPCaAqO46MgnOM80zW1RWuH61DGLwZJEdK2Kadq2F9CUG65"
+        crossorigin="anonymous"
     >
     <link href="/static/style.css" rel="stylesheet">
     <title>Historical Scores | Ladminton</title>
@@ -77,6 +79,13 @@ function formatDate(timestamp) {
     return new Date(timestamp * 1000).toLocaleDateString();
 }
 
+function cell(text, className = '') {
+    const td = document.createElement('td');
+    td.className = className;
+    td.textContent = text;
+    return td;
+}
+
 async function loadScores(url, title) {
     const response = await fetch(url);
     const scores = await response.json();
@@ -89,13 +98,13 @@ async function loadScores(url, title) {
     scores.forEach(score => {
         const curtainWon = score.curtain_score > score.door_score;
         const row = document.createElement('tr');
-        row.innerHTML = `
-            <td>${formatDate(score.timestamp)}</td>
-            <td class="${curtainWon ? 'fw-bold text-success' : ''}">${score.curtain_players}</td>
-            <td class="score-cell">${score.curtain_score} - ${score.door_score}</td>
-            <td class="${!curtainWon ? 'fw-bold text-success' : ''}">${score.door_players}</td>
-            <td>${score.notes || ''}</td>
-        `;
+        row.append(
+            cell(formatDate(score.timestamp)),
+            cell(score.curtain_players, curtainWon ? 'fw-bold text-success' : ''),
+            cell(`${score.curtain_score} - ${score.door_score}`, 'score-cell'),
+            cell(score.door_players, !curtainWon ? 'fw-bold text-success' : ''),
+            cell(score.notes || '')
+        );
         table.appendChild(row);
     });
 }

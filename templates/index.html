@@ -7,8 +7,10 @@
     <link
         href="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/css/bootstrap.min.css"
         rel="stylesheet"
+        integrity="sha384-rbsA2VBKQhggwzxH7pPCaAqO46MgnOM80zW1RWuH61DGLwZJEdK2Kadq2F9CUG65"
+        crossorigin="anonymous"
     >
-    
+
     <link href="/static/style.css" rel="stylesheet">
     <title>Ladminton</title>
 </head>
@@ -20,7 +22,10 @@
     <div class="text-center mb-4">
         <h1 class="fw-bold">🏸 Ladminton</h1>
         <p class="text-muted">Badminton Score Tracker</p>
-        <a href="/history" class="btn btn-outline-secondary">View Historical Scores</a>
+        <div class="d-flex justify-content-center gap-2">
+            <a href="/history" class="btn btn-outline-secondary">View Historical Scores</a>
+            <a href="/history/edit" class="btn btn-outline-secondary">Edit Scores</a>
+        </div>
     </div>
 
     <!-- Add Score Card -->
@@ -85,7 +90,7 @@
             <div class="row g-3 mt-3">
 
                 <div class="col-6">
-                    <label class="form-label">Curtain Score</label>
+                    <label for="curtain_score" class="form-label">Curtain Score</label>
                     <input
                         type="number"
                         id="curtain_score"
@@ -95,7 +100,7 @@
                 </div>
 
                 <div class="col-6">
-                    <label class="form-label">Door Score</label>
+                    <label for="door_score" class="form-label">Door Score</label>
                     <input
                         type="number"
                         id="door_score"
@@ -109,7 +114,7 @@
             <!-- Notes -->
             <div class="row mt-3">
                 <div class="col-12">
-                    <label class="form-label"></label>
+                    <label for="notes" class="form-label visually-hidden">Notes</label>
                     <input
                         type="text"
                         id="notes"
@@ -119,10 +124,13 @@
                 </div>
             </div>
 
+            <div id="status" class="alert mt-4 mb-0 d-none" role="status"></div>
+
             <div class="mt-4 d-grid">
                 <button
+                    type="button"
+                    id="save-button"
                     class="btn btn-primary btn-lg"
-                    onclick="submitRecord()"
                 >
                     Save Match
                 </button>
@@ -168,80 +176,125 @@
 </div>
 
 <script>
-async function submitRecord() {
-    const curtain_players = Array.from(
-        document.querySelectorAll('.curtain-player:checked')
-    ).map(p => p.value).join('/');
+const statusBox = document.getElementById('status');
+const saveButton = document.getElementById('save-button');
+const curtainScoreInput = document.getElementById('curtain_score');
+const doorScoreInput = document.getElementById('door_score');
+const notesInput = document.getElementById('notes');
 
-    const door_players = Array.from(
-        document.querySelectorAll('.door-player:checked')
-    ).map(p => p.value).join('/');
+function showStatus(message, isError = false) {
+    statusBox.textContent = message;
+    statusBox.className = `alert mt-4 mb-0 ${isError ? 'alert-danger' : 'alert-success'}`;
+}
 
-    const curtain_score =
-        document.getElementById('curtain_score').valueAsNumber;
+function selectedPlayers(selector) {
+    return Array.from(document.querySelectorAll(`${selector}:checked`)).map(p => p.value);
+}
 
-    const door_score =
-        document.getElementById('door_score').valueAsNumber;
-
-    const notes =
-        document.getElementById('notes').value;
-
-    await fetch('/api/scores', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-            curtain_players,
-            door_players,
-            curtain_score,
-            door_score,
-            notes
-        })
+// A player can only be on one side: picking them on one side disables them on the other.
+function syncPlayerAvailability() {
+    const curtain = selectedPlayers('.curtain-player');
+    const door = selectedPlayers('.door-player');
+    document.querySelectorAll('.door-player').forEach(input => {
+        input.disabled = curtain.includes(input.value);
     });
+    document.querySelectorAll('.curtain-player').forEach(input => {
+        input.disabled = door.includes(input.value);
+    });
+}
 
-    window.location.reload();
+document.querySelectorAll('.curtain-player, .door-player').forEach(input => {
+    input.addEventListener('change', syncPlayerAvailability);
+});
+
+function validate(curtainPlayers, doorPlayers, curtainScore, doorScore) {
+    if (curtainPlayers.length === 0 || doorPlayers.length === 0) {
+        return 'Pick at least one player for each side.';
+    }
+    if (!Number.isInteger(curtainScore) || !Number.isInteger(doorScore)) {
+        return 'Enter a whole-number score for both sides.';
+    }
+    if (curtainScore < 0 || doorScore < 0) {
+        return 'Scores cannot be negative.';
+    }
+    if (curtainScore === doorScore) {
+        return 'Scores cannot be tied.';
+    }
+    return null;
+}
+
+async function submitRecord() {
+    const curtainPlayers = selectedPlayers('.curtain-player');
+    const doorPlayers = selectedPlayers('.door-player');
+    const curtainScore = curtainScoreInput.valueAsNumber;
+    const doorScore = doorScoreInput.valueAsNumber;
+
+    const error = validate(curtainPlayers, doorPlayers, curtainScore, doorScore);
+    if (error) {
+        showStatus(error, true);
+        return;
+    }
+
+    saveButton.disabled = true;
+    try {
+        const response = await fetch('/api/scores', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                curtain_players: curtainPlayers.join('/'),
+                door_players: doorPlayers.join('/'),
+                curtain_score: curtainScore,
+                door_score: doorScore,
+                notes: notesInput.value
+            })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || 'Unable to save match.');
+
+        document.querySelectorAll('.curtain-player, .door-player').forEach(input => {
+            input.checked = false;
+        });
+        syncPlayerAvailability();
+        curtainScoreInput.value = '';
+        doorScoreInput.value = '';
+        notesInput.value = '';
+        showStatus('Match saved.');
+        await loadScores();
+    } catch (err) {
+        // Form is left as-is so nothing typed is lost.
+        showStatus(err.message, true);
+    } finally {
+        saveButton.disabled = false;
+    }
+}
+
+function cell(text, className) {
+    const td = document.createElement('td');
+    td.className = className;
+    td.textContent = text;
+    return td;
 }
 
 async function loadScores() {
     const response = await fetch('/api/scores');
     const scores = await response.json();
-
     const table = document.getElementById('scores');
-
     table.innerHTML = '';
 
     scores.forEach(score => {
-
-        const row = document.createElement('tr');
-
         const curtainWon = score.curtain_score > score.door_score;
-
-        row.innerHTML = `
-            <td class="player-cell ${curtainWon ? 'fw-bold text-success' : ''}">
-                ${score.curtain_players}
-            </td>
-
-            <td class="score-cell">
-                ${score.curtain_score}
-                <span class="text-muted mx-1">-</span>
-                ${score.door_score}
-            </td>
-
-            <td class="player-cell ${!curtainWon ? 'fw-bold text-success' : ''}">
-                ${score.door_players}
-            </td>
-        `;
-
+        const row = document.createElement('tr');
+        row.append(
+            cell(score.curtain_players, `player-cell ${curtainWon ? 'fw-bold text-success' : ''}`),
+            cell(`${score.curtain_score} - ${score.door_score}`, 'score-cell'),
+            cell(score.door_players, `player-cell ${!curtainWon ? 'fw-bold text-success' : ''}`)
+        );
         table.appendChild(row);
     });
 }
 
+saveButton.addEventListener('click', submitRecord);
 loadScores();
-</script>
-
-<script
-    src="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/js/bootstrap.bundle.min.js">
 </script>
 
 </body>
