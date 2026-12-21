@@ -1,5 +1,10 @@
-from flask import Flask, request, jsonify, render_template, current_app
+from flask import Flask, request, jsonify, render_template, current_app, session, redirect, url_for
+import hashlib
+import hmac
+import logging
+import secrets
 import sqlite3
+import tempfile
 import time
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -7,6 +12,53 @@ import os
 
 DEFAULT_DB_PATH = "/data/app.db"
 DEFAULT_TIMEZONE = "Europe/London"
+# Browsers cap cookie lifetimes at 400 days, so ask for the maximum.
+SESSION_LIFETIME = timedelta(days=400)
+FAILED_LOGIN_DELAY = 1  # seconds; slows down password guessing
+
+log = logging.getLogger(__name__)
+
+
+def load_secret_key(path):
+    """Return the cookie-signing key stored at path, creating it on first run.
+
+    Kept next to the database so it survives rebuilds and is shared by all
+    gunicorn workers. Written to a temp file and hard-linked into place so
+    workers starting at the same time all end up with the same key.
+    """
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except FileNotFoundError:
+        pass
+
+    directory = os.path.dirname(path) or "."
+    fd, tmp_path = tempfile.mkstemp(dir=directory)
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(secrets.token_hex(32))
+        os.chmod(tmp_path, 0o600)
+        try:
+            os.link(tmp_path, path)
+        except FileExistsError:
+            pass  # another worker won the race; use its key
+    finally:
+        os.unlink(tmp_path)
+
+    with open(path) as f:
+        return f.read().strip()
+
+
+def password_fingerprint(secret_key, password):
+    # Stored in the (signed but readable) cookie so that changing APP_PASSWORD
+    # logs everyone out. Keyed with the server secret so it can't be used to
+    # guess the password offline.
+    return hmac.new(secret_key.encode(), password.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def is_safe_next(target):
+    # Only redirect back to paths on this site, never to another host.
+    return bool(target) and target.startswith("/") and not target.startswith("//") and "\\" not in target
 
 
 def get_db():
@@ -97,13 +149,64 @@ def create_app(config=None):
     app = Flask(__name__)
     app.config["DB_PATH"] = os.environ.get("DB_PATH", DEFAULT_DB_PATH)
     app.config["TIMEZONE"] = os.environ.get("APP_TIMEZONE", DEFAULT_TIMEZONE)
+    app.config["APP_PASSWORD"] = os.environ.get("APP_PASSWORD") or None
+    app.config["SESSION_COOKIE_SECURE"] = os.environ.get("COOKIE_SECURE", "").lower() == "true"
+    app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+    app.config["SESSION_COOKIE_NAME"] = "ladminton_session"
+    app.config["PERMANENT_SESSION_LIFETIME"] = SESSION_LIFETIME
     if config:
         app.config.update(config)
+
+    if not app.config.get("SECRET_KEY"):
+        app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY") or load_secret_key(
+            os.path.join(os.path.dirname(app.config["DB_PATH"]), "secret_key")
+        )
+
+    if not app.config["APP_PASSWORD"]:
+        log.warning("APP_PASSWORD is not set: Ladminton is open to anyone who can reach it")
 
     tz = ZoneInfo(app.config["TIMEZONE"])
 
     with app.app_context():
         init_db()
+
+    # Access control
+
+    def is_logged_in():
+        password = app.config["APP_PASSWORD"]
+        if not password:
+            return True
+        return session.get("auth") == password_fingerprint(app.config["SECRET_KEY"], password)
+
+    @app.before_request
+    def require_login():
+        if request.endpoint in ("login", "static") or is_logged_in():
+            return None
+        if request.path.startswith("/api/"):
+            return jsonify({"error": "Login required"}), 401
+        return redirect(url_for("login", next=request.full_path.rstrip("?")))
+
+    @app.route("/login", methods=["GET", "POST"])
+    def login():
+        next_url = request.values.get("next", "")
+        if not is_safe_next(next_url):
+            next_url = "/"
+
+        if is_logged_in():
+            return redirect(next_url)
+
+        error = None
+        if request.method == "POST":
+            supplied = request.form.get("password", "")
+            if hmac.compare_digest(supplied.encode(), app.config["APP_PASSWORD"].encode()):
+                session.clear()
+                session.permanent = True
+                session["auth"] = password_fingerprint(app.config["SECRET_KEY"], app.config["APP_PASSWORD"])
+                return redirect(next_url)
+            time.sleep(app.config.get("FAILED_LOGIN_DELAY", FAILED_LOGIN_DELAY))
+            error = "Wrong password."
+
+        return render_template("login.html", error=error, next_url=next_url), 401 if error else 200
 
     # Static Pages
 

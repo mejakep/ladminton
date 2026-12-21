@@ -10,9 +10,22 @@ from app import create_app  # noqa: E402
 
 
 @pytest.fixture
-def client(tmp_path):
-    app = create_app({"DB_PATH": str(tmp_path / "test.db"), "TESTING": True})
-    return app.test_client()
+def make_app(tmp_path):
+    def _make(**config):
+        return create_app({
+            "DB_PATH": str(tmp_path / "test.db"),
+            "TESTING": True,
+            "APP_PASSWORD": None,
+            "FAILED_LOGIN_DELAY": 0,
+            **config,
+        })
+
+    return _make
+
+
+@pytest.fixture
+def client(make_app):
+    return make_app().test_client()
 
 
 @pytest.fixture
