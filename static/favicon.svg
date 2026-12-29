@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="7" fill="#0d6efd"/>
+  <g transform="translate(16 16) scale(1.1) translate(-18.2 -14.8) rotate(35 16 16)">
+    <g fill="#fff">
+      <path d="M14.8 21 L13.3 6 Q16 2.5 18.7 6 L17.2 21 Z"/>
+      <path d="M14.8 21 L13.3 6 Q16 2.5 18.7 6 L17.2 21 Z" transform="rotate(-24 16 25)"/>
+      <path d="M14.8 21 L13.3 6 Q16 2.5 18.7 6 L17.2 21 Z" transform="rotate(24 16 25)"/>
+      <path d="M12 22.5 H20 V24 A4 4 0 0 1 12 24 Z"/>
+    </g>
+    <rect x="11.5" y="19.5" width="9" height="3" rx="1" fill="#dc3545"/>
+  </g>
+</svg>

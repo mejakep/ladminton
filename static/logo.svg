@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Ladminton">
+  <rect width="256" height="256" rx="56" fill="#0d6efd"/>
+  <g transform="translate(128 128) scale(1.12) translate(-143 -122) rotate(35 128 128)">
+    <!-- Feathers, fanned around the cork -->
+    <g fill="#fff">
+      <path d="M125.5 166 L115 64 Q128 42 141 64 L130.5 166 Z"/>
+      <path d="M125.5 166 L115 64 Q128 42 141 64 L130.5 166 Z" transform="rotate(-14 128 200)"/>
+      <path d="M125.5 166 L115 64 Q128 42 141 64 L130.5 166 Z" transform="rotate(14 128 200)"/>
+      <path d="M125.5 166 L115 64 Q128 42 141 64 L130.5 166 Z" transform="rotate(-28 128 200)"/>
+      <path d="M125.5 166 L115 64 Q128 42 141 64 L130.5 166 Z" transform="rotate(28 128 200)"/>
+    </g>
+    <!-- Stitching -->
+    <g fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round">
+      <path d="M94 137 A72 72 0 0 1 162 137"/>
+      <path d="M82 114 A98 98 0 0 1 174 114"/>
+    </g>
+    <!-- Cork -->
+    <path d="M100 176 H156 V188 A28 28 0 0 1 100 188 Z" fill="#fff"/>
+    <rect x="98" y="160" width="60" height="16" rx="5" fill="#dc3545"/>
+  </g>
+</svg>
